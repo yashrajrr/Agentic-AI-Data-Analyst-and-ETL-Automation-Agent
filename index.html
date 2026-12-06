@@ -510,7 +510,7 @@
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({ dataset: value, exclude: shownSuggestions })
                     });
-                    const result = await response.json();
+                    const result = await readApiJson(response);
                     if (currentRequest !== requestId || select.value !== value) return;
                     if (!response.ok || result.status !== "success") throw new Error(result.message || "Suggestion generation failed.");
                     const suggestions = result.suggestions || [];
@@ -569,20 +569,37 @@
         /* ============================================================
            Connection status (live)
            ============================================================ */
+        async function readApiJson(response) {
+            const responseText = await response.text();
+            let payload;
+            try {
+                payload = JSON.parse(responseText);
+            } catch {
+                if (!response.ok) {
+                    throw new Error(`API unavailable (HTTP ${response.status})`);
+                }
+                throw new Error("The API returned an invalid response.");
+            }
+            if (!response.ok) {
+                throw new Error(payload.message || payload.detail || `API request failed (HTTP ${response.status})`);
+            }
+            return payload;
+        }
+
         async function initConnection() {
             try {
                 const r = await fetch("/api/db-info");
                 const contentType = r.headers.get("content-type") || "";
                 if (!r.ok) {
                     const detail = contentType.includes("application/json")
-                        ? (await r.json()).message
+                        ? (await readApiJson(r)).message
                         : "";
                     throw new Error(detail || `API unavailable (HTTP ${r.status})`);
                 }
                 if (!contentType.includes("application/json")) {
                     throw new Error(`Unexpected API response (HTTP ${r.status})`);
                 }
-                const body = await r.json();
+                const body = await readApiJson(r);
                 setConnection(body.connected, body.message || "");
             } catch (e) {
                 setConnection(false, e.message);
@@ -664,7 +681,7 @@
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ query, dataset: document.getElementById("dataset-select").value || "auto" }),
-                }).then(r => r.json());
+                }).then(r => readApiJson(r));
 
                 if (result.status !== "success") {
                     pipelineStrip.classList.add("hidden");
@@ -955,7 +972,7 @@
                         dataset: document.getElementById("dataset-select").value || "database"
                     })
                 });
-                const fixed = await response.json();
+                const fixed = await readApiJson(response);
                 if (!response.ok || fixed.status !== "success") throw new Error(fixed.message || response.statusText);
                 const repairedResult = {
                     ...failedResult,
@@ -1433,7 +1450,7 @@
             try {
                 const res = await fetch("/api/files");
                 if (!res.ok) throw new Error("files fetch failed");
-                const body = await res.json();
+                const body = await readApiJson(res);
                 const files = body.files || [];
                 countEl.textContent = `${files.length} file${files.length === 1 ? "" : "s"}`;
                 extractChip.textContent = `extract · ${files.filter(f => f.folder === "extract").length}`;
@@ -1486,7 +1503,7 @@
             try {
                 const response = await fetch("/api/datasets");
                 if (!response.ok) return;
-                const body = await response.json();
+                const body = await readApiJson(response);
                 const selected = select.value || "auto";
                 select.replaceChildren();
                 for (const [value, label] of [["auto", "Auto detect (default)"], ["database", "Entire database"]]) {
@@ -1534,7 +1551,7 @@
                     method: "POST",
                     body: formData
                 });
-                const body = await res.json();
+                const body = await readApiJson(res);
                 if (res.ok && body.status === "success") {
                     await loadFiles();
                     await loadDatasetChoices();
@@ -1566,7 +1583,7 @@
                     method: "POST",
                     body: formData
                 });
-                const body = await res.json();
+                const body = await readApiJson(res);
                 if (res.ok && body.status === "success") {
                     await loadDatasetChoices();
                     const input = document.getElementById("query-input");
@@ -1597,7 +1614,7 @@
             try {
                 const res = await fetch("/api/history");
                 if (!res.ok) throw new Error("history fetch failed");
-                const body = await res.json();
+                const body = await readApiJson(res);
                 const items = body.history || [];
                 countEl.textContent = `${items.length} entry${items.length === 1 ? "" : "s"}`;
 
@@ -1646,7 +1663,7 @@
             const panel = document.getElementById("schema-panel");
             try {
                 const res  = await fetch("/api/metadata");
-                const data = await res.json();
+                const data = await readApiJson(res);
                 if (data.status !== "success" || !data.tables.length) {
                     panel.innerHTML = `
                         <div class="bg-surface-container-lowest border border-on-surface p-space-xl flex flex-col items-center gap-space-sm text-center">
@@ -1717,7 +1734,7 @@
         async function clearHistory() {
             try {
                 const res = await fetch("/api/history", { method: "DELETE" });
-                const body = await res.json();
+                const body = await readApiJson(res);
                 if (body.status === "success") {
                     document.getElementById("history-rows").innerHTML = "";
                     document.getElementById("history-count").textContent = "0 entries";
