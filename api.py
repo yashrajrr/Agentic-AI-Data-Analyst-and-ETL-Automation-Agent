@@ -17,7 +17,6 @@ for _k, _v in _venv_dotenv.items():
     os.environ.setdefault(_k, _v or "")
 
 from langchain_core.messages import HumanMessage, ToolMessage, AIMessage
-from agents.data_agent import data_agent
 from utils.database import DatabaseUtil
 from utils.config import get_db_config, get_display_database_name
 
@@ -262,6 +261,11 @@ async def ask_question(request: Request):
     started = time.perf_counter()
 
     try:
+        # Initialize the agent only for query requests. Keeping the LangGraph and
+        # model clients out of module startup lets lightweight routes (history,
+        # file listing, database status) run without loading the full AI stack.
+        from agents.data_agent import data_agent
+
         past = load_history()
         history_msgs = []
         # Keep the last 5 exchanges for context
@@ -696,3 +700,4 @@ Database schema:
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("api:app", host="127.0.0.1", port=8000, reload=True)
+
