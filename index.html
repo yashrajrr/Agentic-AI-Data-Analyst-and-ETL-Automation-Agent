@@ -572,6 +572,16 @@
         async function initConnection() {
             try {
                 const r = await fetch("/api/db-info");
+                const contentType = r.headers.get("content-type") || "";
+                if (!r.ok) {
+                    const detail = contentType.includes("application/json")
+                        ? (await r.json()).message
+                        : "";
+                    throw new Error(detail || `API unavailable (HTTP ${r.status})`);
+                }
+                if (!contentType.includes("application/json")) {
+                    throw new Error(`Unexpected API response (HTTP ${r.status})`);
+                }
                 const body = await r.json();
                 setConnection(body.connected, body.message || "");
             } catch (e) {
