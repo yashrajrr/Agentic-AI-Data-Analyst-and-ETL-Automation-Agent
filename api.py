@@ -191,21 +191,31 @@ def extract_etl_payload(inner_messages):
 
     tool_output_text = "\n".join(tool_outputs)
     tool_output = tool_output_text
+    analysis = None
+    analysis_match = re.search(r"ANALYSIS_RESULT:\\s*(\\{[^\\n]*\\})", tool_output_text)
+    if analysis_match:
+        try:
+            analysis = json.loads(analysis_match.group(1))
+        except json.JSONDecodeError:
+            analysis = None
     if tool_output_text and "Pandas Code Executed" in tool_output_text:
         tool = "transform_load"
     elif "extracted and saved" in tool_output or "Failed to extract" in tool_output:
         tool = "extract_load"
+    elif analysis:
+        tool = "analyze_file"
     else:
         tool = ""
 
-    answer = last_ai_text(inner_messages) or tool_output_text
+    answer = (analysis or {}).get("summary") or last_ai_text(inner_messages) or tool_output_text
 
     return {
-        "message": tool_output_text,
+        "message": (analysis or {}).get("summary") or tool_output_text,
         "tool": tool,
         "output_path": parse_output_path(tool_output_text),
         "code": parse_generated_code(tool_output_text),
-        "success": bool(tool_output_text) and "Fail" not in tool_output_text[:60],
+        "chart": (analysis or {}).get("chart"),
+        "success": bool(analysis) or (bool(tool_output_text) and "Fail" not in tool_output_text[:60]),
     }, answer
 
 
