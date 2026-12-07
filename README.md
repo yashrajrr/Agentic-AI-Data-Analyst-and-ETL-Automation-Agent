@@ -1,98 +1,139 @@
 # Data AI Agent
 
-A highly capable AI-powered assistant designed to query PostgreSQL databases, extract data from external APIs, and analyze local datasets seamlessly in your browser. Powered by LangGraph, Anthropic Claude, and FastAPI.
+A browser-based analytics assistant for PostgreSQL and file-based datasets. Ask questions in plain language, run read-only SQL analysis, explore uploaded files, and extract data from public APIs.
+
+The application is built with **FastAPI**, **LangGraph**, **Pandas**, and **OpenRouter**. Vercel deployment uses **Neon Postgres** for the database and persistent file/history storage.
 
 ## Features
 
-- **Conversational Analytics**: Chat with your data using plain English.
-- **SQL Analysis**: Automatically generate, execute, and interpret PostgreSQL queries.
-- **ETL Workflows**: Extract data from public APIs or upload your own files (CSV, JSON, Parquet) for instant Pandas-based analysis.
-- **Intelligent Routing**: Queries are automatically routed to either the SQL agent (for your main database) or the ETL agent (for uploaded files and API endpoints).
-- **Session Ledger**: Keep track of your past questions and their outcomes.
-- **Data Store UI**: View a unified ledger of files extracted, transformed, and uploaded.
+- **Conversational SQL analytics** — translate natural-language questions into read-only PostgreSQL queries and display tabular results.
+- **File analysis** — upload CSV, JSON, or Parquet files and ask questions about their contents.
+- **ETL workflows** — extract JSON data from HTTP APIs, transform datasets, and save results in CSV, JSON, or Parquet format.
+- **Charts** — visualize database query results and file-based analysis.
+- **Dataset selection** — choose a database table or saved file as the source for a question.
+- **History and file ledger** — revisit previous questions and manage uploaded, extracted, and transformed files.
 
-## Architecture
+## Technology
 
-- **Backend**: FastAPI
-- **Agent Orchestration**: LangGraph (`StateGraph`)
-- **LLM**: Anthropic Claude 3 (`langchain_anthropic`)
-- **Database Utilities**: Psycopg2 for PostgreSQL queries
-- **Data Engineering**: Pandas for runtime transformations
+| Area | Technology |
+| --- | --- |
+| Web application and API | FastAPI |
+| Agent orchestration | LangGraph |
+| Language model | OpenRouter (openai/gpt-4o-mini) |
+| SQL database | PostgreSQL, including Neon |
+| Data processing | Pandas |
+| Deployment | Vercel |
 
-## Prerequisites
+## Requirements
 
-- Python 3.9+
-- PostgreSQL Server
-- An Anthropic API Key
+- Python 3.12
+- A PostgreSQL database
+- An OpenRouter API key
+- Neon account and Vercel project for hosted deployment
 
-## Quick Start
+## Run locally
 
 ### 1. Clone the repository
 
-```bash
-git clone <your-repository-url>
-cd <repository-directory>
-```
+`@bash
+git clone https://github.com/yashrajrr/Agentic-AI-Data-Analyst-and-ETL-Automation-Agent.git
+cd Agentic-AI-Data-Analyst-and-ETL-Automation-Agent
+`@
 
-### 2. Set up virtual environment and dependencies
+### 2. Create a virtual environment and install dependencies
 
-```bash
-python -m venv .venv
-source .venv/bin/activate  # On Windows use: .venv\Scripts\activate
+**Windows PowerShell**
+
+`@powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-```
+`@
 
-### 3. Environment Variables
+**macOS / Linux**
 
-Create a `.env` file in the root directory and configure the following credentials:
+`@bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+`@
 
-```env
-POSTGRES_USER=your_postgres_user
-POSTGRES_PASSWORD=your_postgres_password
-POSTGRES_DB=your_database_name
+### 3. Configure environment variables
+
+Create a `.env` file in the project root. For a local PostgreSQL instance, use:
+
+`@env
+OPENROUTER_API_KEY=your_openrouter_api_key
 POSTGRES_HOST=localhost
 POSTGRES_PORT=5432
-ANTHROPIC_API_KEY=your_anthropic_api_key
-```
+POSTGRES_DB=your_database
+POSTGRES_USER=your_user
+POSTGRES_PASSWORD=your_password
+`@
 
-For Vercel + Neon, use the PostgreSQL connection string provided by the Neon integration:
+Alternatively, provide a PostgreSQL connection string:
 
-```env
-AGENTDB_DATABASE_URL=<Neon-provided PostgreSQL connection string>
+`@env
 OPENROUTER_API_KEY=your_openrouter_api_key
-```
+DATABASE_URL=postgresql://<user>:<password>@<host>:5432/<database>?sslmode=require
+`@
 
-The app also still supports the local `host`, `port`, `database`, `user`, and `password` variables.
+Keep `.env` private and out of version control. The application also accepts `AGENTDB_DATABASE_URL`, which takes priority over generic PostgreSQL URL variables and is used by the Vercel Neon integration.
 
-### 4. Run the Application
+### 4. Initialize the sample database (optional)
 
-Start the FastAPI application via the `main.py` entry point:
+The repository includes sample CSVs for the `users`, `vehicles`, `rides`, `payments`, and `ratings` tables. To create these tables and load the sample rows, configure the database connection above and run:
 
-```bash
+`@bash
+python feed_db.py
+`@
+
+> **Warning:** `feed_db.py` truncates the existing sample tables before reloading them. Run it only against a new database or when replacing their contents is intended.
+
+### 5. Start the application
+
+Run the API and web interface with:
+
+`@bash
+uvicorn api:app --reload
+`@
+
+Or run the interactive launcher:
+
+`@bash
 python main.py
-```
-*(Alternatively, you can run `uvicorn api:app --reload`)*
+`@
 
-The application will start on `http://localhost:8000`.
+Open [http://localhost:8000](http://localhost:8000).
 
 ## Deploy to Vercel with Neon
 
-1. Add Neon to the Vercel project and make sure `AGENTDB_DATABASE_URL` is available to the app.
-2. To initialize the SQL tables and load the included sample CSVs, put that URL in `.env` and run:
+1. Connect this GitHub repository to a Vercel project.
+2. Add Neon to the Vercel project and make its PostgreSQL connection available as `AGENTDB_DATABASE_URL`.
+3. Set `OPENROUTER_API_KEY` in the Vercel project’s environment variables.
+4. Deploy the project. Vercel builds the FastAPI API and serves the web interface.
 
-```bash
-python feed_db.py
-```
+On Vercel, the application stores uploaded and transformed files and query history in the private `agent_internal` schema in Neon. Locally, working files are kept under `data/`. The `.vercelignore` file keeps local datasets and environment files out of deployment uploads.
 
-`feed_db.py` truncates the existing sample tables before reloading them. Run it only when replacing those tables is intended.
+## Project layout
 
-3. Connect the GitHub repository to Vercel and set `OPENROUTER_API_KEY` in the project environment.
+`@text
+.
+├── agents/            # Router, SQL analyst, and ETL analyst
+├── data/              # Local sample datasets and working files
+├── Models/            # Agent state schemas
+├── scripts/            # Database and setup utilities
+├── utils/              # Database, model, and file-storage helpers
+├── api.py              # FastAPI application and API routes
+├── feed_db.py          # Create and seed the sample SQL tables
+├── index.html          # Browser interface
+├── requirements.txt    # Python dependencies
+└── vercel.json         # Vercel build and route configuration
+`@
 
-`.vercelignore` excludes local datasets and `.env` files from the upload. On Vercel, uploaded and transformed files and query history are stored in Neon under the app's private `agent_internal` schema.
+## Data and security
 
-### 5. Using the Application
-
-1. **Ask a Question**: Open `http://localhost:8000` in your browser. Use the main search bar to ask a plain English question about your database.
-2. **Attach Data**: Click the paperclip icon in the search bar to upload local CSV, JSON, or Parquet files. They will be seamlessly loaded into the `data/uploads/` directory for ETL analysis.
-3. **External APIs**: Ask the agent to "Extract data from `<api-url>` and save as CSV" to ingest public data.
-4. **My Files Ledger**: Click on the "My Files" tab to view data that has been extracted, transformed, or uploaded manually.
+- SQL questions are run against the selected PostgreSQL database.
+- Uploaded data files are limited to 25 MB.
+- Never commit API keys, database passwords, or production connection strings.
+- The sample database loader replaces existing rows in its five sample tables when run.
