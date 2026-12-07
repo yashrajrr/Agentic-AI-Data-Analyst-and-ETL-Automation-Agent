@@ -1359,12 +1359,54 @@
                             </div>
                         </div>
                     `;
+            if (result.etl.chart && Array.isArray(result.etl.chart.labels) && Array.isArray(result.etl.chart.values)) details.appendChild(buildEtlChart(result.etl.chart));
             wrap.appendChild(details);
             container.appendChild(wrap);
 
             container.appendChild(actionsStrip(query, "etl", result));
             appendFollowup(container, query, result.answer, "etl");
             appendTransparency(container, result, query);
+        }
+
+        function buildEtlChart(chart) {
+            const panel = document.createElement("section");
+            panel.className = "mt-4 border border-surface-dim bg-surface-container-lowest p-space-md";
+            const title = document.createElement("h3");
+            title.className = "font-headline-md text-headline-md mb-3";
+            title.textContent = chart.title || "Data visualization";
+            panel.appendChild(title);
+            const labels = chart.labels.slice(0, 10).map(value => String(value));
+            const values = chart.values.slice(0, labels.length).map(value => Number(value) || 0);
+            const max = Math.max(1, ...values);
+            const rowHeight = 36;
+            const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+            svg.setAttribute("viewBox", `0 0 900 ${Math.max(90, labels.length * rowHeight + 24)}`);
+            svg.setAttribute("role", "img");
+            svg.setAttribute("aria-label", chart.title || "Data chart");
+            svg.classList.add("w-full", "h-auto");
+            labels.forEach((label, index) => {
+                const y = index * rowHeight + 8;
+                const caption = document.createElementNS(svg.namespaceURI, "text");
+                caption.setAttribute("x", "4"); caption.setAttribute("y", String(y + 17));
+                caption.setAttribute("font-size", "13"); caption.setAttribute("fill", "#1c1c18");
+                caption.textContent = label.length > 32 ? `${label.slice(0, 29)}…` : label;
+                svg.appendChild(caption);
+                const bar = document.createElementNS(svg.namespaceURI, "rect");
+                bar.setAttribute("x", "250"); bar.setAttribute("y", String(y));
+                bar.setAttribute("width", String(Math.max(2, (values[index] / max) * 570)));
+                bar.setAttribute("height", "24"); bar.setAttribute("fill", "#b12500");
+                svg.appendChild(bar);
+                const value = document.createElementNS(svg.namespaceURI, "text");
+                value.setAttribute("x", String(260 + (values[index] / max) * 570));
+                value.setAttribute("y", String(y + 17)); value.setAttribute("font-size", "13"); value.setAttribute("fill", "#1c1c18");
+                value.textContent = String(values[index]); svg.appendChild(value);
+            });
+            panel.appendChild(svg);
+            const axis = document.createElement("p");
+            axis.className = "font-caption-mono text-caption-mono text-secondary mt-2";
+            axis.textContent = `${chart.category || "Category"} · ${chart.measure || "Value"}`;
+            panel.appendChild(axis);
+            return panel;
         }
 
         function renderPlainResult(container, result, query) {
