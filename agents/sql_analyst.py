@@ -267,8 +267,11 @@ if __name__ == "__main__":
 
     # Optional
     from IPython.display import display, Image
+    from pathlib import Path
     img = Image(sql_analyst.get_graph().draw_mermaid_png())
-    with open("sql_analyst_graph.png", "wb") as f:
+    image_dir = Path(__file__).resolve().parents[1] / "images"
+    image_dir.mkdir(parents=True, exist_ok=True)
+    with open(image_dir / "sql_analyst_graph.png", "wb") as f:
         f.write(img.data)
 
     input_schema = {

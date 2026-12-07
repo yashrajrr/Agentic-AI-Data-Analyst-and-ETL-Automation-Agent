@@ -498,7 +498,7 @@ async def download_file(folder: str, name: str):
 @app.get("/images/{name}")
 async def serve_image(name: str):
     if name in ["data_agent_graph.png", "sql_analyst_graph.png", "etl_analyst_graph.png"]:
-        path = BASE_DIR / name
+        path = BASE_DIR / "images" / name
         if path.exists():
             return FileResponse(path)
     raise HTTPException(status_code=404, detail="Image not found")

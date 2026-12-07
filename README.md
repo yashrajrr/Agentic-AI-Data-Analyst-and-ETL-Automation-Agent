@@ -82,13 +82,11 @@ Keep `.env` private and out of version control. The application also accepts `AG
 
 ### 4. Initialize the sample database (optional)
 
-The repository includes sample CSVs for the `users`, `vehicles`, `rides`, `payments`, and `ratings` tables. To create these tables and load the sample rows, configure the database connection above and run:
+Place `users.csv`, `vehicles.csv`, `rides.csv`, `payments.csv`, and `ratings.csv` under `data/`. Configure the database connection above, then run this command to create the tables and load rows that are not already present:
 
 `@bash
-python feed_db.py
+python scripts/seed_database.py
 `@
-
-> **Warning:** `feed_db.py` truncates the existing sample tables before reloading them. Run it only against a new database or when replacing their contents is intended.
 
 ### 5. Start the application
 
@@ -120,13 +118,14 @@ On Vercel, the application stores uploaded and transformed files and query histo
 ```text
 .
 ├── agents/             # Router, SQL analyst, and ETL analyst
-├── data/               # Local sample datasets and working files
+├── data/               # Local datasets and working files
+├── images/             # Agent architecture diagrams
 ├── Models/             # Agent state schemas
-├── scripts/            # Database and setup utilities
+├── scripts/            # Database seeding and graph-generation utilities
 ├── utils/              # Database, model, and file-storage helpers
 ├── api.py              # FastAPI application and API routes
-├── feed_db.py          # Create and seed the sample SQL tables
 ├── index.html          # Browser interface
+├── main.py             # Local interactive launcher
 ├── requirements.txt    # Python dependencies
 └── vercel.json         # Vercel build and route configuration
 ```
@@ -136,4 +135,4 @@ On Vercel, the application stores uploaded and transformed files and query histo
 - SQL questions are run against the selected PostgreSQL database.
 - Uploaded data files are limited to 25 MB.
 - Never commit API keys, database passwords, or production connection strings.
-- The sample database loader replaces existing rows in its five sample tables when run.
+- The sample database loader inserts only missing rows and keeps existing table data.

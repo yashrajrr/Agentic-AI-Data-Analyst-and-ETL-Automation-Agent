@@ -248,7 +248,9 @@ if __name__ == "__main__":
 
     # Optional
     png_data = etl_analyst.get_graph().draw_mermaid_png()
-    with open("etl_analyst_graph.png", "wb") as f:
+    image_dir = Path(__file__).resolve().parents[1] / "images"
+    image_dir.mkdir(parents=True, exist_ok=True)
+    with open(image_dir / "etl_analyst_graph.png", "wb") as f:
         f.write(png_data)
 
     response = etl_analyst.invoke(

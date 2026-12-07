@@ -133,22 +133,22 @@ def run_agent_cli():
 # ── Mode 3 – Feed Database ────────────────────────────────────────────────────
 
 def run_feed_db():
-    """Run feed_db.py to (re-)load all CSVs into PostgreSQL."""
+    """Load missing rows from the sample CSVs into PostgreSQL."""
     print("\n📦  Loading CSVs into PostgreSQL …\n")
-    confirm = input("⚠️  This will TRUNCATE existing data. Continue? (yes/no): ").strip().lower()
+    confirm = input("This adds sample rows and keeps existing database data. Continue? (yes/no): ").strip().lower()
     if confirm not in {"yes", "y"}:
         print("    Cancelled.")
         return
 
     try:
         subprocess.run(
-            [sys.executable, "feed_db.py"],
+            [sys.executable, "scripts/seed_database.py"],
             cwd=str(ROOT),
             check=True,
         )
         print("\n✅  Database seeded successfully!")
     except subprocess.CalledProcessError as exc:
-        print(f"\n❌  feed_db.py exited with code {exc.returncode}")
+        print(f"\n❌  Database seeder exited with code {exc.returncode}")
 
 
 # ── Entrypoint ────────────────────────────────────────────────────────────────
