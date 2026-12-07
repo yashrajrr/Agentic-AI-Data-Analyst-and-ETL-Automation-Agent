@@ -192,7 +192,7 @@ def extract_etl_payload(inner_messages):
     tool_output_text = "\n".join(tool_outputs)
     tool_output = tool_output_text
     analysis = None
-    analysis_match = re.search(r"ANALYSIS_RESULT:\\s*(\\{[^\\n]*\\})", tool_output_text)
+    analysis_match = re.search(r"ANALYSIS_RESULT:\s*(\{[^\n]*\})", tool_output_text)
     if analysis_match:
         try:
             analysis = json.loads(analysis_match.group(1))
