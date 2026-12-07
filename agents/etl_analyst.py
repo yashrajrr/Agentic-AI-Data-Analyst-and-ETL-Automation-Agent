@@ -144,6 +144,9 @@ def analyze_file_tool(input_file_path: str, user_question: str) -> str:
         result = etl_tools.execute_code(cleaned, frame)
         if not result.startswith("Failed"):
             return result
+        return f"I couldn't safely execute the generated analysis. The file contains {len(frame)} rows and {len(frame.columns)} columns ({', '.join(map(str, frame.columns))})."
+    if re.search(r"^\s*(import |df\[|plt\.)", content, re.IGNORECASE | re.MULTILINE):
+        return f"The file contains {len(frame)} rows and {len(frame.columns)} columns ({', '.join(map(str, frame.columns))})."
     return content
 
 
