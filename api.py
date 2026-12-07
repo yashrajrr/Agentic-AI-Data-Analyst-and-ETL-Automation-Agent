@@ -1,5 +1,5 @@
 from fastapi import FastAPI, Request, HTTPException
-from fastapi.responses import HTMLResponse, FileResponse
+from fastapi.responses import HTMLResponse, FileResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 import os
 import re
@@ -19,6 +19,7 @@ for _k, _v in _venv_dotenv.items():
 from langchain_core.messages import HumanMessage, ToolMessage, AIMessage
 from utils.database import DatabaseUtil
 from utils.config import get_db_config, get_display_database_name
+from utils.file_storage import NeonFileStorage
 
 app = FastAPI(title="Data Agent API")
 
@@ -56,6 +57,13 @@ def structured_query(sql):
 # ------------------------------ HISTORY STORE ------------------------------- #
 
 def load_history():
+    if os.environ.get("VERCEL") == "1":
+        try:
+            content = NeonFileStorage.read_history()
+            data = json.loads(content.decode("utf-8")) if content else []
+            return data if isinstance(data, list) else []
+        except Exception:
+            return []
     if not HISTORY_PATH.exists():
         return []
     try:
@@ -67,6 +75,11 @@ def load_history():
 
 
 def save_history(items):
+    if os.environ.get("VERCEL") == "1":
+        NeonFileStorage.write_history(
+            json.dumps(items[:HISTORY_LIMIT], ensure_ascii=False, indent=2).encode("utf-8")
+        )
+        return
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     tmp = HISTORY_PATH.with_suffix(".json.tmp")
     with open(tmp, "w", encoding="utf-8") as f:
@@ -344,6 +357,11 @@ async def delete_history():
 
 @app.get("/api/files")
 async def get_files():
+    if os.environ.get("VERCEL") == "1":
+        try:
+            return {"status": "success", "files": NeonFileStorage.list_files()}
+        except Exception as exc:
+            return {"status": "error", "message": f"Could not list stored files: {exc}", "files": []}
     files = []
     for folder in sorted(ALLOWED_FOLDERS):
         folder_path = DATA_DIR / folder
@@ -356,7 +374,7 @@ async def get_files():
             files.append({
                 "folder": folder,
                 "name": entry.name,
-                "path": f"{folder}/{entry.name}",
+                "path": f"data/{folder}/{entry.name}",
                 "size": stat.st_size,
                 "modified": datetime.fromtimestamp(
                     stat.st_mtime, tz=timezone.utc
@@ -387,15 +405,25 @@ async def get_datasets():
         # The data-file selector remains useful when the SQL database is offline.
         pass
 
-    files = []
-    for folder in sorted(ALLOWED_FOLDERS):
-        folder_path = DATA_DIR / folder
-        if not folder_path.is_dir():
-            continue
-        for entry in folder_path.iterdir():
-            if entry.is_file() and entry.suffix.lower() in {".csv", ".json", ".parquet"} and not entry.name.startswith("."):
-                path = f"data/{folder}/{entry.name}"
-                files.append({"value": f"file:{path}", "label": f"File · {path}", "type": "file"})
+    if os.environ.get("VERCEL") == "1":
+        try:
+            stored_files = NeonFileStorage.list_files()
+        except Exception:
+            stored_files = []
+        files = [
+            {"value": f"file:{entry['path']}", "label": f"File · {entry['path']}", "type": "file"}
+            for entry in stored_files
+        ]
+    else:
+        files = []
+        for folder in sorted(ALLOWED_FOLDERS):
+            folder_path = DATA_DIR / folder
+            if not folder_path.is_dir():
+                continue
+            for entry in folder_path.iterdir():
+                if entry.is_file() and entry.suffix.lower() in {".csv", ".json", ".parquet"} and not entry.name.startswith("."):
+                    path = f"data/{folder}/{entry.name}"
+                    files.append({"value": f"file:{path}", "label": f"File · {path}", "type": "file"})
     files.sort(key=lambda item: item["label"].lower())
     return {"status": "success", "datasets": tables + files}
     
@@ -405,7 +433,8 @@ from fastapi import UploadFile, File
 async def upload_file(file: UploadFile = File(...)):
     try:
         target_dir = DATA_DIR / "uploads"
-        target_dir.mkdir(parents=True, exist_ok=True)
+        if os.environ.get("VERCEL") != "1":
+            target_dir.mkdir(parents=True, exist_ok=True)
         safe_filename = Path(file.filename or "upload.tmp").name
         if safe_filename.startswith(".") or Path(safe_filename).suffix.lower() not in {".csv", ".json", ".parquet"}:
             raise HTTPException(status_code=400, detail="Upload a CSV, JSON, or Parquet file with a valid filename.")
@@ -413,8 +442,11 @@ async def upload_file(file: UploadFile = File(...)):
         content = await file.read(25 * 1024 * 1024 + 1)
         if len(content) > 25 * 1024 * 1024:
             raise HTTPException(status_code=413, detail="File exceeds the 25 MB upload limit.")
-        with open(target_path, "wb") as f:
-            f.write(content)
+        if os.environ.get("VERCEL") == "1":
+            NeonFileStorage.write_file(f"data/uploads/{safe_filename}", content)
+        else:
+            with open(target_path, "wb") as f:
+                f.write(content)
         return {"status": "success", "path": f"data/uploads/{safe_filename}"}
     except Exception as e:
         if isinstance(e, HTTPException):
@@ -428,6 +460,20 @@ async def download_file(folder: str, name: str):
         raise HTTPException(status_code=404, detail="Unknown folder")
     if Path(name).name != name or name.startswith("."):
         raise HTTPException(status_code=404, detail="Invalid file name")
+
+    if os.environ.get("VERCEL") == "1":
+        try:
+            content, content_type = NeonFileStorage.read_file(f"data/{folder}/{name}")
+        except FileNotFoundError:
+            raise HTTPException(status_code=404, detail="File not found")
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail=f"Could not read stored file: {exc}")
+        media_type = content_type or mimetypes.guess_type(name)[0] or "application/octet-stream"
+        return Response(
+            content=content,
+            media_type=media_type,
+            headers={"Content-Disposition": f'attachment; filename="{name}"'},
+        )
 
     target = (DATA_DIR / folder / name).resolve()
     if DATA_DIR.resolve() not in target.parents or not target.is_file():
