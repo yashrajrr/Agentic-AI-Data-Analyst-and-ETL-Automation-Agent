@@ -3,12 +3,17 @@ from __future__ import annotations
 
 import json
 import ast
+import io
+import mimetypes
+import os
 import re
+import tempfile
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
 import pandas as pd
 import requests
+from utils.file_storage import NeonFileStorage
 
 
 class ETLTools:
@@ -27,6 +32,15 @@ class ETLTools:
         if not path.is_file():
             raise FileNotFoundError(f"Data file not found: {path}")
         return path
+
+    @property
+    def uses_remote_storage(self) -> bool:
+        return os.environ.get("VERCEL") == "1"
+
+    def file_exists(self, file_path: str) -> bool:
+        if self.uses_remote_storage:
+            return NeonFileStorage.file_exists(file_path)
+        return self._resolve_file(file_path).is_file()
 
     @staticmethod
     def _to_frame(payload):
@@ -77,16 +91,31 @@ class ETLTools:
                 if urlparse(next_url).scheme not in {"http", "https"}:
                     raise ValueError("API returned an invalid pagination URL")
             frame = pd.concat(pages, ignore_index=True) if pages else pd.DataFrame()
-            folder.mkdir(parents=True, exist_ok=True)
             stem = re.sub(r"[^A-Za-z0-9_-]+", "_", parsed.path.rstrip("/").split("/")[-1] or "api_data")[:80]
             target = folder / f"{stem}.{fmt}"
-            if fmt == "csv":
-                frame.to_csv(target, index=False)
-            elif fmt == "json":
-                frame.to_json(target, orient="records", lines=True)
-            else:
-                frame.to_parquet(target, index=False)
             relative_target = target.relative_to(self.ROOT).as_posix()
+            if self.uses_remote_storage:
+                if fmt == "csv":
+                    content = frame.to_csv(index=False).encode("utf-8")
+                elif fmt == "json":
+                    content = frame.to_json(orient="records", lines=True).encode("utf-8")
+                else:
+                    buffer = io.BytesIO()
+                    frame.to_parquet(buffer, index=False)
+                    content = buffer.getvalue()
+                NeonFileStorage.write_file(
+                    relative_target,
+                    content,
+                    mimetypes.guess_type(relative_target)[0],
+                )
+            else:
+                folder.mkdir(parents=True, exist_ok=True)
+                if fmt == "csv":
+                    frame.to_csv(target, index=False)
+                elif fmt == "json":
+                    frame.to_json(target, orient="records", lines=True)
+                else:
+                    frame.to_parquet(target, index=False)
             return f"Data successfully extracted and saved to {relative_target} ({len(frame)} rows, {len(frame.columns)} columns)."
         except (requests.RequestException, ValueError, json.JSONDecodeError) as exc:
             return f"Failed to extract data: {exc}"
@@ -94,6 +123,19 @@ class ETLTools:
             return f"Failed to save extracted data: {exc}"
 
     def read_frame(self, file_path: str) -> pd.DataFrame:
+        if self.uses_remote_storage:
+            content, _content_type = NeonFileStorage.read_file(file_path)
+            source = io.BytesIO(content)
+            suffix = Path(file_path).suffix.lower()
+            if suffix == ".csv":
+                return pd.read_csv(source)
+            if suffix == ".json":
+                try:
+                    return pd.read_json(source, lines=True)
+                except ValueError:
+                    source.seek(0)
+                    return pd.read_json(source)
+            return pd.read_parquet(source)
         path = self._resolve_file(file_path)
         suffix = path.suffix.lower()
         if suffix == ".csv":
@@ -111,9 +153,24 @@ class ETLTools:
 
     def execute_code(self, code: str, frame: pd.DataFrame, output_path: str | None = None) -> str:
         """Run generated analysis with a preloaded dataframe and bounded output location."""
-        output = Path(output_path or (self.DATA_DIR / "extract" / "analysis-output.csv")).resolve()
-        if self.DATA_DIR.resolve() not in output.parents:
-            return "Failed to execute code: output must remain under data/."
+        logical_output = None
+        temporary_output = None
+        if output_path is not None:
+            try:
+                if self.uses_remote_storage:
+                    logical_output = NeonFileStorage._data_key(output_path)
+                else:
+                    logical_output = self._resolve_output_path(output_path).relative_to(self.ROOT).as_posix()
+            except Exception as exc:
+                return f"Failed to execute code: invalid output path: {exc}"
+        if self.uses_remote_storage:
+            suffix = Path(logical_output or "analysis.csv").suffix or ".csv"
+            handle = tempfile.NamedTemporaryFile(prefix="etl-output-", suffix=suffix, delete=False)
+            output = Path(handle.name)
+            handle.close()
+            temporary_output = output
+        else:
+            output = self._resolve_output_path(output_path or (self.DATA_DIR / "extract" / "analysis-output.csv"))
         try:
             tree = ast.parse(code, mode="exec")
             forbidden = {"__", "to_pickle", "to_sql", "to_csv", "to_json", "to_parquet", "to_excel", "to_feather", "to_hdf"}
@@ -142,6 +199,15 @@ class ETLTools:
         namespace = {"__builtins__": safe_builtins, "pd": pd, "df": frame.copy(), "output_path": str(output)}
         try:
             exec(compile(code, "<etl-analysis>", "exec"), namespace, namespace)
+            if output_path is not None:
+                if not output.is_file():
+                    return "Failed to execute code: the requested output file was not created."
+                if self.uses_remote_storage:
+                    NeonFileStorage.write_file(
+                        logical_output,
+                        output.read_bytes(),
+                        mimetypes.guess_type(logical_output)[0],
+                    )
             result = namespace.get("result")
             if isinstance(result, pd.DataFrame):
                 return result.head(100).to_string(index=False)
@@ -150,3 +216,16 @@ class ETLTools:
             return "Code executed successfully."
         except Exception as exc:
             return f"Failed to execute code: {exc}"
+        finally:
+            if temporary_output is not None:
+                temporary_output.unlink(missing_ok=True)
+
+    def _resolve_output_path(self, output_path: str | Path) -> Path:
+        output = Path(output_path)
+        if not output.is_absolute():
+            output = self.ROOT / output
+        output = output.resolve()
+        if self.DATA_DIR.resolve() not in output.parents or output.suffix.lower() not in {".csv", ".json", ".parquet"}:
+            raise ValueError("output must be a CSV, JSON, or Parquet file under data/.")
+        return output
+
