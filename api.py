@@ -569,23 +569,31 @@ async def suggest_database_queries(request: Request):
             parts = Path(relative_path).parts
             if len(parts) != 3 or parts[0] != "data" or parts[1] not in ALLOWED_FOLDERS or Path(parts[2]).name != parts[2] or Path(parts[2]).suffix.lower() not in {".csv", ".json", ".parquet"}:
                 raise HTTPException(status_code=400, detail="The selected data file is invalid.")
-            file_path = (BASE_DIR / relative_path).resolve()
-            if DATA_DIR.resolve() not in file_path.parents or not file_path.is_file():
-                raise HTTPException(status_code=404, detail="The selected data file is unavailable. Refresh the file list and try again.")
+            import io
             import pandas as pd
-            suffix = file_path.suffix.lower()
+            suffix = Path(relative_path).suffix.lower()
+            if os.environ.get("VERCEL") == "1":
+                try:
+                    file_content, _content_type = NeonFileStorage.read_file(relative_path)
+                except FileNotFoundError:
+                    raise HTTPException(status_code=404, detail="The selected data file is unavailable. Refresh the file list and try again.")
+                source = lambda: io.BytesIO(file_content)
+            else:
+                file_path = (BASE_DIR / relative_path).resolve()
+                if DATA_DIR.resolve() not in file_path.parents or not file_path.is_file():
+                    raise HTTPException(status_code=404, detail="The selected data file is unavailable. Refresh the file list and try again.")
+                source = lambda: file_path
             if suffix == ".csv":
-                frame = pd.read_csv(file_path, nrows=100)
+                frame = pd.read_csv(source(), nrows=100)
             elif suffix == ".json":
                 try:
-                    frame = pd.read_json(file_path, lines=True, nrows=100)
+                    frame = pd.read_json(source(), lines=True, nrows=100)
                 except ValueError:
-                    frame = pd.read_json(file_path)
-                    frame = frame.head(100)
+                    frame = pd.read_json(source()).head(100)
             else:
-                frame = pd.read_parquet(file_path).head(100)
+                frame = pd.read_parquet(source()).head(100)
             metadata = [{
-                "table": file_path.name,
+                "table": Path(relative_path).name,
                 "columns": [{"name": str(name), "type": str(dtype)} for name, dtype in frame.dtypes.items()],
             }]
         else:
