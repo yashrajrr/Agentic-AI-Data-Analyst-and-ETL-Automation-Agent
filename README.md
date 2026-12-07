@@ -117,11 +117,11 @@ On Vercel, the application stores uploaded and transformed files and query histo
 
 ## Project layout
 
-`@text
+```text
 .
-├── agents/            # Router, SQL analyst, and ETL analyst
-├── data/              # Local sample datasets and working files
-├── Models/            # Agent state schemas
+├── agents/             # Router, SQL analyst, and ETL analyst
+├── data/               # Local sample datasets and working files
+├── Models/             # Agent state schemas
 ├── scripts/            # Database and setup utilities
 ├── utils/              # Database, model, and file-storage helpers
 ├── api.py              # FastAPI application and API routes
@@ -129,7 +129,7 @@ On Vercel, the application stores uploaded and transformed files and query histo
 ├── index.html          # Browser interface
 ├── requirements.txt    # Python dependencies
 └── vercel.json         # Vercel build and route configuration
-`@
+```
 
 ## Data and security
 
