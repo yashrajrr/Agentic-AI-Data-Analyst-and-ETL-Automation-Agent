@@ -2,14 +2,36 @@ import os
 from urllib.parse import parse_qsl, unquote, urlparse
 
 
+def _first_env(*names: str) -> str | None:
+    for name in names:
+        value = os.environ.get(name)
+        if value:
+            return value
+    return None
+
+
 def get_db_config() -> dict[str, object]:
-    """Return a psycopg2 config from Supabase/Vercel or local env vars."""
-    database_url = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL")
+    """Return a psycopg2 config, preferring Vercel's connected Neon resource."""
+    # Vercel Marketplace variables can be prefixed with the resource name
+    # (AGENTDB_ here). Prefer those over the older unprefixed Supabase URL.
+    database_url = _first_env(
+        "AGENTDB_DATABASE_URL",
+        "AGENTDB_POSTGRES_URL",
+        "AGENTDB_POSTGRES_PRISMA_URL",
+        "AGENTDB_POSTGRES_URL_NON_POOLING",
+        "AGENTDB_DATABASE_URL_UNPOOLED",
+        "DATABASE_URL",
+        "POSTGRES_URL",
+        "POSTGRES_PRISMA_URL",
+        "POSTGRES_URL_NON_POOLING",
+        "DATABASE_URL_UNPOOLED",
+    )
     if database_url:
         parsed = urlparse(database_url)
         query = dict(parse_qsl(parsed.query))
+        host = parsed.hostname
         config: dict[str, object] = {
-            "host": parsed.hostname,
+            "host": host,
             "port": parsed.port or 5432,
             "user": unquote(parsed.username or ""),
             "password": unquote(parsed.password or ""),
@@ -17,18 +39,50 @@ def get_db_config() -> dict[str, object]:
         }
         if "sslmode" in query:
             config["sslmode"] = query["sslmode"]
-        elif "supabase" in (parsed.hostname or ""):
+        elif host and ("supabase" in host or host.endswith(".neon.tech")):
             config["sslmode"] = "require"
         return config
 
-    database = os.environ.get("POSTGRES_DB") or os.environ.get("database")
-    return {
-        "host": os.environ.get("POSTGRES_HOST") or os.environ.get("host", "localhost"),
-        "port": int(os.environ.get("POSTGRES_PORT") or os.environ.get("port", 5432)),
-        "user": os.environ.get("POSTGRES_USER") or os.environ.get("user"),
-        "password": os.environ.get("POSTGRES_PASSWORD") or os.environ.get("password"),
+    host = _first_env(
+        "AGENTDB_PGHOST",
+        "AGENTDB_POSTGRES_HOST",
+        "AGENTDB_PGHOST_UNPOOLED",
+        "POSTGRES_HOST",
+        "PGHOST",
+        "host",
+    ) or "localhost"
+    database = _first_env(
+        "AGENTDB_PGDATABASE",
+        "AGENTDB_POSTGRES_DATABASE",
+        "POSTGRES_DB",
+        "PGDATABASE",
+        "database",
+    )
+    config = {
+        "host": host,
+        "port": int(_first_env("AGENTDB_PGPORT", "POSTGRES_PORT", "PGPORT", "port") or 5432),
+        "user": _first_env(
+            "AGENTDB_PGUSER",
+            "AGENTDB_POSTGRES_USER",
+            "POSTGRES_USER",
+            "PGUSER",
+            "user",
+        ),
+        "password": _first_env(
+            "AGENTDB_PGPASSWORD",
+            "AGENTDB_POSTGRES_PASSWORD",
+            "POSTGRES_PASSWORD",
+            "PGPASSWORD",
+            "password",
+        ),
         "dbname": database,
     }
+    sslmode = _first_env("AGENTDB_PGSSLMODE", "PGSSLMODE")
+    if sslmode:
+        config["sslmode"] = sslmode
+    elif host.endswith(".neon.tech") or "supabase" in host:
+        config["sslmode"] = "require"
+    return config
 
 
 def get_display_database_name() -> str | None:
