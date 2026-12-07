@@ -13,6 +13,7 @@ from urllib.parse import urljoin, urlparse
 
 import pandas as pd
 import requests
+from utils.etl_database import persist_dataframe
 from utils.file_storage import NeonFileStorage
 
 
@@ -116,7 +117,9 @@ class ETLTools:
                     frame.to_json(target, orient="records", lines=True)
                 else:
                     frame.to_parquet(target, index=False)
-            return f"Data successfully extracted and saved to {relative_target} ({len(frame)} rows, {len(frame.columns)} columns)."
+            loaded_rows = persist_dataframe(relative_target, frame)
+            return (f"ETL complete: extracted {len(frame)} rows and {len(frame.columns)} columns, "
+                    f"saved to {relative_target}, and loaded {loaded_rows} rows into the SQL schema.")
         except (requests.RequestException, ValueError, json.JSONDecodeError) as exc:
             return f"Failed to extract data: {exc}"
         except Exception as exc:
@@ -208,12 +211,20 @@ class ETLTools:
                         output.read_bytes(),
                         mimetypes.guess_type(logical_output)[0],
                     )
+                saved_path = logical_output if self.uses_remote_storage else output_path
+                loaded_rows = persist_dataframe(saved_path, self.read_frame(saved_path))
             result = namespace.get("result")
             if isinstance(result, pd.DataFrame):
-                return result.head(100).to_string(index=False)
+                summary = result.head(100).to_string(index=False)
+                if output_path is not None:
+                    return f"Loaded {loaded_rows} rows into the SQL schema.\\n{summary}"
+                return summary
             if result is not None:
-                return str(result)[:10000]
-            return "Code executed successfully."
+                summary = str(result)[:10000]
+                if output_path is not None:
+                    return f"Loaded {loaded_rows} rows into the SQL schema.\\n{summary}"
+                return summary
+            return f"Code executed successfully. Loaded {loaded_rows} rows into the SQL schema." if output_path is not None else "Code executed successfully."
         except Exception as exc:
             return f"Failed to execute code: {exc}"
         finally:

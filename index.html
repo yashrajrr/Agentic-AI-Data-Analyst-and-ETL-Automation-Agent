@@ -435,7 +435,7 @@
         const STAGES = {
             UNSPECIFIED: "Looking through your data…",
             SQL: ["Understanding your question", "Generating SQL", "Validating query", "Executing query", "Preparing results"],
-            ETL: ["Understanding your request", "Selecting ETL tool", "Generating code", "Executing transformation", "Preparing results"],
+            ETL: ["Checking the selected source", "Choosing an ETL operation", "Processing the data", "Loading rows into SQL", "Preparing the report"],
         };
         let activeView = "ask";
 
@@ -1297,7 +1297,7 @@
                 block.innerHTML = `
                             <span class="font-caption-mono text-caption-mono text-secondary block mb-1">// GENERATED ETL CODE:</span>
                             <code class="font-data-code text-data-code text-on-surface block select-all overflow-x-auto whitespace-pre">${escapeHtml(result.etl.code || "")}</code>
-                            <span class="font-caption-mono text-caption-mono text-secondary mt-2 block">OUTPUT PATH: ${escapeHtml(result.etl.output_path || "—")}</span>
+                            <span class="font-caption-mono text-caption-mono text-secondary mt-2 block">SAVED DATASET: ${escapeHtml(result.etl.output_path || "—")}</span>
                         `;
                 target.appendChild(block);
             } else {
@@ -1325,7 +1325,7 @@
            ============================================================ */
         function renderEtlResult(container, result, query) {
             container.innerHTML = "";
-            const header = headerBlock("OUTPUT LEDGER // ROUTED VIA: ETL", result.answer, null, null, result.timing_ms);
+            const header = headerBlock("ETL WORKFLOW // DATA OPERATION", result.answer, null, null, result.timing_ms);
 
             const wrap = document.createElement("div");
             wrap.className = "bg-surface-container-lowest border border-on-surface mb-space-lg";
@@ -1335,24 +1335,32 @@
             details.className = "p-space-lg border-b border-surface-dim min-w-0 w-full";
 
             const toolName = result.etl.tool || "etl";
+            const operationLabels = { extract_load: "Data extraction", transform_load: "Data transformation", analyze_file: "File analysis" };
+            const operationTitle = operationLabels[toolName] || "ETL operation";
+            const source = result.etl.source ? `<p class="font-caption-mono text-caption-mono text-secondary mt-2">SOURCE FILE: ${escapeHtml(result.etl.source)}</p>` : "";
             const status = result.etl.success
                 ? `<span class="material-symbols-outlined text-[20px] text-primary select-none mt-0.5">check_circle</span>`
                 : `<span class="material-symbols-outlined text-[20px] text-error select-none mt-0.5">error</span>`;
 
             details.innerHTML = `
+                        <div class="mb-4 border border-surface-dim bg-surface-container-low p-space-md">
+                            <span class="font-label-tag text-label-tag text-primary block mb-1">ETL OPERATION · ${escapeHtml(operationTitle.toUpperCase())} · ${result.etl.success ? "COMPLETED" : "NEEDS ATTENTION"}</span>
+                            <p class="font-body-md text-body-md text-on-surface">The workflow processed this dataset and loaded ETL output into the SQL schema.</p>
+                            ${source}
+                        </div>
                         <div class="flex items-start gap-space-sm min-w-0 w-full">
                             ${status}
                             <div class="min-w-0 flex-1 w-full">
                                 <span class="font-label-tag text-label-tag text-surface-tint block mb-1">TOOL: ${toolName.toUpperCase() || "ETL"}</span>
                                 ${result.etl.output_path ? `
                                     <div class="mt-3 border border-surface-dim bg-surface-container-lowest p-space-sm">
-                                        <span class="font-caption-mono text-caption-mono text-secondary block mb-1">OUTPUT PATH:</span>
+                                        <span class="font-caption-mono text-caption-mono text-secondary block mb-1">SAVED DATASET:</span>
                                         <code class="etl-output-code font-data-code text-data-code text-on-surface select-all">${escapeHtml(result.etl.output_path)}</code>
                                     </div>
                                 ` : ""}
                                 ${result.etl.message ? `
                                     <div class="mt-3 border border-surface-dim bg-surface-container-lowest p-space-sm">
-                                        <span class="font-caption-mono text-caption-mono text-secondary block mb-1">TOOL OUTPUT:</span>
+                                        <span class="font-caption-mono text-caption-mono text-secondary block mb-1">OPERATION RESULT:</span>
                                         <code class="etl-output-code font-data-code text-data-code text-on-surface select-all">${escapeHtml(result.etl.message)}</code>
                                     </div>
                                 ` : ""}

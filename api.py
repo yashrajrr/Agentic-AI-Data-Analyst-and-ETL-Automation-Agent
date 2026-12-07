@@ -169,7 +169,7 @@ def parse_generated_code(text):
     return match.group(1).strip() if match else ""
 
 
-def extract_etl_payload(inner_messages):
+def extract_etl_payload(inner_messages, selected_dataset=""):
     """Build the structured ``etl`` block from the ETL agent's message list.
 
     Walks the ETL agent's messages to recover the tool output and the final
@@ -212,6 +212,7 @@ def extract_etl_payload(inner_messages):
     return {
         "message": (analysis or {}).get("summary") or tool_output_text,
         "tool": tool,
+        "source": selected_dataset.removeprefix("file:") if selected_dataset.startswith("file:") else "",
         "output_path": parse_output_path(tool_output_text),
         "code": parse_generated_code(tool_output_text),
         "chart": (analysis or {}).get("chart"),
@@ -327,7 +328,7 @@ async def ask_question(request: Request):
         payload["sql"] = sql_payload
         payload["answer"] = answer or last_ai_text(messages)
     elif route == "etl" and isinstance(last, dict):
-        etl_payload, answer = extract_etl_payload(last.get("messages"))
+        etl_payload, answer = extract_etl_payload(last.get("messages"), selected_dataset)
         payload["etl"] = etl_payload
         payload["answer"] = answer or etl_payload["message"]
     else:
