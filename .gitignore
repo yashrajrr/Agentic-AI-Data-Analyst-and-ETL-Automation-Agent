@@ -31,9 +31,7 @@ opencode.json
 # Runtime data
 data/history.json
 data/history.json.tmp
-data/history.json.*.tmp
-supabase/.temp/
-
+data/history.json.*.tmp
 # Local diagnostics and runtime output
 *.log
 *.tmp

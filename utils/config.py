@@ -13,7 +13,7 @@ def _first_env(*names: str) -> str | None:
 def get_db_config() -> dict[str, object]:
     """Return a psycopg2 config, preferring Vercel's connected Neon resource."""
     # Vercel Marketplace variables can be prefixed with the resource name
-    # (AGENTDB_ here). Prefer those over the older unprefixed Supabase URL.
+    # (AGENTDB_ here). Prefer those over generic PostgreSQL URL variables.
     database_url = _first_env(
         "AGENTDB_DATABASE_URL",
         "AGENTDB_POSTGRES_URL",
@@ -39,7 +39,7 @@ def get_db_config() -> dict[str, object]:
         }
         if "sslmode" in query:
             config["sslmode"] = query["sslmode"]
-        elif host and ("supabase" in host or host.endswith(".neon.tech")):
+        elif host and host.endswith(".neon.tech"):
             config["sslmode"] = "require"
         return config
 
@@ -80,7 +80,7 @@ def get_db_config() -> dict[str, object]:
     sslmode = _first_env("AGENTDB_PGSSLMODE", "PGSSLMODE")
     if sslmode:
         config["sslmode"] = sslmode
-    elif host.endswith(".neon.tech") or "supabase" in host:
+    elif host.endswith(".neon.tech"):
         config["sslmode"] = "require"
     return config
 

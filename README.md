@@ -55,10 +55,10 @@ POSTGRES_PORT=5432
 ANTHROPIC_API_KEY=your_anthropic_api_key
 ```
 
-For Vercel + Supabase, prefer a Supabase pooled Postgres connection string:
+For Vercel + Neon, use the PostgreSQL connection string provided by the Neon integration:
 
 ```env
-DATABASE_URL=postgresql://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:6543/postgres?sslmode=require
+AGENTDB_DATABASE_URL=<Neon-provided PostgreSQL connection string>
 OPENROUTER_API_KEY=your_openrouter_api_key
 ```
 
@@ -75,25 +75,20 @@ python main.py
 
 The application will start on `http://localhost:8000`.
 
-## Deploy to Vercel with Supabase
+## Deploy to Vercel with Neon
 
-1. Create a Supabase project and copy the pooled Postgres connection string from Project Settings -> Database.
-2. Seed Supabase from this project:
-
-```bash
-DATABASE_URL="<your-supabase-postgres-url>" python feed_db.py
-```
-
-3. Log in and deploy with Vercel:
+1. Add Neon to the Vercel project and make sure `AGENTDB_DATABASE_URL` is available to the app.
+2. To initialize the SQL tables and load the included sample CSVs, put that URL in `.env` and run:
 
 ```bash
-npx vercel login
-npx vercel env add DATABASE_URL production
-npx vercel env add OPENROUTER_API_KEY production
-npx vercel deploy --prod
+python feed_db.py
 ```
 
-`.vercelignore` excludes local datasets and `.env` files from the upload. Runtime file uploads/history on Vercel are ephemeral; keep durable data in Supabase or another external store.
+`feed_db.py` truncates the existing sample tables before reloading them. Run it only when replacing those tables is intended.
+
+3. Connect the GitHub repository to Vercel and set `OPENROUTER_API_KEY` in the project environment.
+
+`.vercelignore` excludes local datasets and `.env` files from the upload. On Vercel, uploaded and transformed files and query history are stored in Neon under the app's private `agent_internal` schema.
 
 ### 5. Using the Application
 
