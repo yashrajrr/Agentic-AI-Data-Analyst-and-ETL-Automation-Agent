@@ -9,7 +9,7 @@
       "use": "@vercel/static"
     },
     {
-      "src": "*.png",
+      "src": "images/*.png",
       "use": "@vercel/static"
     }
   ],
@@ -20,7 +20,7 @@
     },
     {
       "src": "/images/(.*)",
-      "dest": "/$1"
+      "dest": "/images/$1"
     },
     {
       "src": "/(.*)",
