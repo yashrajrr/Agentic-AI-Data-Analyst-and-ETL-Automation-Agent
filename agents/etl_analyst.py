@@ -115,6 +115,14 @@ def analyze_file_tool(input_file_path: str, user_question: str) -> str:
         frame = etl_tools.read_frame(input_file_path)
     except Exception as exc:
         return f"Failed to read data file: {exc}"
+    if re.search(r"\baverage\b", user_question, re.IGNORECASE) and re.search(r"\b(per|by|for each)\s+(?:the\s+)?(?:user|customer|account|author)\b", user_question, re.IGNORECASE):
+        group_column = next((name for name in frame.columns if re.search(r"user|customer|account|author", str(name), re.IGNORECASE)), None)
+        if group_column is not None:
+            counts = frame.groupby(group_column, dropna=False).size().sort_values(ascending=False)
+            mean_count = float(counts.mean()) if len(counts) else 0.0
+            breakdown = ", ".join(f"{label}: {int(value)}" for label, value in counts.head(20).items())
+            summary = f"Average posts per {group_column}: {mean_count:.2f} across {len(counts)} users and {len(frame)} total rows. Per-user counts: {breakdown}."
+            return "ANALYSIS_RESULT: " + json.dumps({"summary": summary}, ensure_ascii=False)
     if re.search(r"\b(chart|graph|plot|visuali[sz]e)\b", user_question, re.IGNORECASE):
         # Calculate chart values from the selected file; do not expose unexecuted plotting code.
         categorical = [name for name in frame.columns if not pd.api.types.is_numeric_dtype(frame[name])]
@@ -161,6 +169,10 @@ llm_bind = llm.bind_tools(tools)
 def llm_node(state:ETLAgentSchema):
 
     messages = state.messages
+    # A tool result ends this request; never repeat the same failed/completed call.
+    if messages and isinstance(messages[-1], ToolMessage):
+        state.messages = messages + [AIMessage(content=str(messages[-1].content))]
+        return state
 
     prompt = f"""
             You are a Python Data Analyst who has access to tools that can extract and load, 
