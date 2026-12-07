@@ -59,12 +59,10 @@ def transform_load_tool(input_file_path:str,output_folder:str,output_format:str,
         return f"Failed to read input data: {exc}"
 
     output_folder = "data/transform"
-    output_dir = etl_tools.DATA_DIR / "transform"
-    output_dir.mkdir(parents=True, exist_ok=True)
     output_format = output_format.lower().lstrip(".")
     if output_format not in {"csv", "json", "parquet"}:
         output_format = "csv"
-    output_path = output_dir / f"transformed_data.{output_format}"
+    output_path = f"data/transform/transformed_data.{output_format}"
     
     llm = pick_llm("high")
 
@@ -100,7 +98,7 @@ def transform_load_tool(input_file_path:str,output_folder:str,output_format:str,
 
     if results.startswith("Failed"):
         return results
-    if not output_path.is_file():
+    if not etl_tools.file_exists(output_path):
         return f"Transformation did not create the required output file. Result: {results}"
     return f"The data is transformed and saved to {output_path} in {output_format} format. \n\n Pandas Code Executed: \n {pandas_code} \n\n Execution Result: \n {results}"
 
@@ -231,3 +229,4 @@ if __name__ == "__main__":
 #     )    
 
     print(response)
+
