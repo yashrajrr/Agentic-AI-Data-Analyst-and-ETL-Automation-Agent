@@ -1,6 +1,9 @@
 # Python-generated files
 __pycache__/
 *.py[oc]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 build/
 dist/
 wheels/
@@ -8,12 +11,34 @@ wheels/
 
 # Virtual environments
 .venv
+.venv*/
+venv/
 .env
+.env.*
+!.env.example
 node_modules/
 npm-debug.log*
+
+# Editor and local agent settings
+.idea/
+.vscode/
+.agents/
+opencode.json
+
+# Local demo exports and their working assets
+/demo-video-production/
 
 # Runtime data
 data/history.json
 data/history.json.tmp
+data/history.json.*.tmp
+supabase/.temp/
+
+# Local diagnostics and runtime output
+*.log
+*.tmp
+test_schema_details.txt
+launcher_tmp.py
 
 .vercel
+
