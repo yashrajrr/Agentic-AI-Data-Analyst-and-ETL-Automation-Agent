@@ -115,6 +115,26 @@ def analyze_file_tool(input_file_path: str, user_question: str) -> str:
         frame = etl_tools.read_frame(input_file_path)
     except Exception as exc:
         return f"Failed to read data file: {exc}"
+    if re.search(r"\b(chart|graph|plot|visuali[sz]e)\b", user_question, re.IGNORECASE):
+        # Calculate chart values from the selected file; do not expose unexecuted plotting code.
+        categorical = [name for name in frame.columns if not pd.api.types.is_numeric_dtype(frame[name])]
+        preferred = next((name for name in categorical if re.search(r"user|customer|account|author", str(name), re.IGNORECASE)), None)
+        category = preferred or (categorical[0] if categorical else None)
+        if category is not None:
+            counts = frame[category].fillna("(missing)").astype(str).value_counts().head(10)
+            chart = {"title": f"Row count by {category}", "category": str(category), "measure": "Rows",
+                     "labels": counts.index.tolist(), "values": [int(value) for value in counts.tolist()]}
+            summary = f"Analyzed {len(frame)} rows from {Path(input_file_path).name}. The chart shows the 10 most common {category} values by row count."
+            return "ANALYSIS_RESULT: " + json.dumps({"summary": summary, "chart": chart}, ensure_ascii=False)
+        numeric = [name for name in frame.columns if pd.api.types.is_numeric_dtype(frame[name])]
+        if numeric:
+            column = numeric[0]
+            bins = frame[column].dropna().value_counts(bins=10, sort=False)
+            chart = {"title": f"Distribution of {column}", "category": str(column), "measure": "Rows",
+                     "labels": [str(label) for label in bins.index], "values": [int(value) for value in bins.tolist()]}
+            summary = f"Analyzed {len(frame)} rows from {Path(input_file_path).name}. The chart shows the distribution of {column}."
+            return "ANALYSIS_RESULT: " + json.dumps({"summary": summary, "chart": chart}, ensure_ascii=False)
+        return f"The selected file has {len(frame)} rows and no columns suitable for a chart. Columns: {', '.join(map(str, frame.columns))}."
     llm = pick_llm("medium")
     prompt = f"""Answer the user's question about this dataset. If calculation is needed, return only pandas Python code using a preloaded dataframe named df, assign the answer to result, and do not use imports or filesystem/network access. If the question only asks what is in the data, answer directly from the supplied sample and summary.\n\nQuestion: {user_question}\nColumns: {list(frame.columns)}\nRow count: {len(frame)}\nDtypes: {frame.dtypes.astype(str).to_dict()}\nSample rows: {frame.head(8).to_dict(orient='records')}\nNumeric summary: {frame.describe(include='all').fillna('').to_dict()}"""
     response = llm.invoke(prompt).content
