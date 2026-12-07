@@ -20,6 +20,7 @@ from langchain_core.messages import HumanMessage, ToolMessage, AIMessage
 from utils.database import DatabaseUtil
 from utils.config import get_db_config, get_display_database_name
 from utils.file_storage import NeonFileStorage
+from utils.etl_database import register_existing_files
 
 app = FastAPI(title="Data Agent API")
 
@@ -507,6 +508,12 @@ async def serve_image(name: str):
 async def get_metadata():
     """Return column-level metadata + row counts for every public table."""
     try:
+        # Import files already stored by ETL into SQL on the first schema visit.
+        # Each file is registered once; successful ETL runs keep later versions current.
+        etl_sync = {"files_loaded": 0, "rows_loaded": 0}
+        if os.environ.get("VERCEL") == "1":
+            etl_sync = register_existing_files()
+
         conn = psycopg2.connect(**get_db_config())
         cur = conn.cursor()
 
@@ -559,7 +566,7 @@ async def get_metadata():
 
         cur.close()
         conn.close()
-        return {"status": "success", "tables": result}
+        return {"status": "success", "tables": result, "etl_sync": etl_sync}
 
     except Exception as exc:
         return {"status": "error", "message": str(exc), "tables": []}

@@ -9,6 +9,25 @@ from psycopg2.extras import Json, execute_values
 from utils.config import get_db_config
 
 
+def _ensure_tables(cursor) -> None:
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS public.etl_datasets (
+            dataset_path TEXT PRIMARY KEY,
+            row_count BIGINT NOT NULL DEFAULT 0,
+            columns JSONB NOT NULL DEFAULT '[]'::jsonb,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS public.etl_records (
+            dataset_path TEXT NOT NULL REFERENCES public.etl_datasets(dataset_path) ON DELETE CASCADE,
+            row_number BIGINT NOT NULL,
+            row_data JSONB NOT NULL,
+            PRIMARY KEY (dataset_path, row_number)
+        )
+    """)
+
+
 def persist_dataframe(dataset_path: str, frame) -> int:
     """Create the ETL tables and replace this dataset's rows atomically."""
     config = get_db_config()
@@ -20,22 +39,7 @@ def persist_dataframe(dataset_path: str, frame) -> int:
 
     with psycopg2.connect(**config) as connection:
         with connection.cursor() as cursor:
-            cursor.execute("""
-                CREATE TABLE IF NOT EXISTS public.etl_datasets (
-                    dataset_path TEXT PRIMARY KEY,
-                    row_count BIGINT NOT NULL DEFAULT 0,
-                    columns JSONB NOT NULL DEFAULT '[]'::jsonb,
-                    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-                )
-            """)
-            cursor.execute("""
-                CREATE TABLE IF NOT EXISTS public.etl_records (
-                    dataset_path TEXT NOT NULL REFERENCES public.etl_datasets(dataset_path) ON DELETE CASCADE,
-                    row_number BIGINT NOT NULL,
-                    row_data JSONB NOT NULL,
-                    PRIMARY KEY (dataset_path, row_number)
-                )
-            """)
+            _ensure_tables(cursor)
             cursor.execute("""
                 INSERT INTO public.etl_datasets (dataset_path, row_count, columns, updated_at)
                 VALUES (%s, %s, %s, now())
@@ -53,4 +57,29 @@ def persist_dataframe(dataset_path: str, frame) -> int:
                     page_size=1000,
                 )
     return len(records)
+
+
+def register_existing_files() -> dict[str, int]:
+    """Load files already stored by the app into SQL once, then leave them alone."""
+    from utils.etl_tools import ETLTools
+    from utils.file_storage import NeonFileStorage
+
+    config = get_db_config()
+    with psycopg2.connect(**config) as connection:
+        with connection.cursor() as cursor:
+            _ensure_tables(cursor)
+            cursor.execute("SELECT dataset_path FROM public.etl_datasets")
+            registered = {row[0] for row in cursor.fetchall()}
+
+    etl = ETLTools()
+    files = NeonFileStorage.list_files()
+    loaded_files = loaded_rows = 0
+    for item in files:
+        path = item.get("path", "")
+        if not path or path in registered or path.rsplit(".", 1)[-1].lower() not in {"csv", "json", "parquet"}:
+            continue
+        frame = etl.read_frame(path)
+        loaded_rows += persist_dataframe(path, frame)
+        loaded_files += 1
+    return {"files_loaded": loaded_files, "rows_loaded": loaded_rows}
 
