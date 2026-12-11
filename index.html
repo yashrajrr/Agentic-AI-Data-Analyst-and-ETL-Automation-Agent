@@ -1532,13 +1532,11 @@
                                         Download
                                     </a>
                                     <button type="button" data-load-file class="font-caption-mono text-caption-mono text-primary border border-surface-dim hover:border-on-surface px-2 py-0.5 rounded">Load to schema</button>
-                                    <button type="button" data-transform-file class="font-caption-mono text-caption-mono text-on-surface border border-surface-dim hover:border-primary px-2 py-0.5 rounded">Transform &amp; load</button>
                                     <button type="button" data-delete-file class="font-caption-mono text-caption-mono text-error border border-surface-dim hover:border-error px-2 py-0.5 rounded">Delete</button>
                                     </div>
                                 </td>
                             `;
                     tr.querySelector("[data-load-file]").addEventListener("click", () => loadFileToSchema(f));
-                    tr.querySelector("[data-transform-file]").addEventListener("click", () => transformFileToSchema(f));
                     tr.querySelector("[data-delete-file]").addEventListener("click", () => deleteFile(f));
                     rowsEl.appendChild(tr);
                 }
@@ -1568,24 +1566,6 @@
             } finally {
                 if (button) { button.disabled = false; button.textContent = "Load to schema"; }
             }
-        }
-
-        async function transformFileToSchema(file) {
-            const instruction = window.prompt(`How should ${file.name} be transformed before loading?`, "Clean column names and remove duplicate rows while preserving all other data.");
-            if (instruction === null) return;
-            const source = `data/${file.folder}/${file.name}`;
-            const select = document.getElementById("dataset-select");
-            const value = `file:${source}`;
-            if (![...select.options].some(option => option.value === value)) {
-                const option = document.createElement("option");
-                option.value = value;
-                option.textContent = `File · ${source}`;
-                select.appendChild(option);
-            }
-            select.value = value;
-            document.getElementById("query-input").value = `Transform the selected file ${source}: ${instruction}. Save the transformed result as a file and load that transformed file into the SQL schema.`;
-            navigate("ask");
-            document.getElementById("ask-button").click();
         }
 
         async function deleteFile(file) {
