@@ -1,6 +1,9 @@
 import os
 import sys
 import re
+import json
+import pandas as pd
+from pathlib import Path
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
@@ -62,7 +65,8 @@ def transform_load_tool(input_file_path:str,output_folder:str,output_format:str,
     output_format = output_format.lower().lstrip(".")
     if output_format not in {"csv", "json", "parquet"}:
         output_format = "csv"
-    output_path = f"data/transform/transformed_data.{output_format}"
+    source_name = Path(input_file_path).stem or "dataset"
+    output_path = f"data/transform/{source_name}_transformed.{output_format}"
     
     llm = pick_llm("high")
 
@@ -124,22 +128,27 @@ def analyze_file_tool(input_file_path: str, user_question: str) -> str:
             summary = f"Average posts per {group_column}: {mean_count:.2f} across {len(counts)} users and {len(frame)} total rows. Per-user counts: {breakdown}."
             return "ANALYSIS_RESULT: " + json.dumps({"summary": summary}, ensure_ascii=False)
     if re.search(r"\b(chart|graph|plot|visuali[sz]e)\b", user_question, re.IGNORECASE):
-        # Calculate chart values from the selected file; do not expose unexecuted plotting code.
+        # Produce chart values from the actual file instead of returning model
+        # generated plotting code (which is not executable in the sandbox).
         categorical = [name for name in frame.columns if not pd.api.types.is_numeric_dtype(frame[name])]
         preferred = next((name for name in categorical if re.search(r"user|customer|account|author", str(name), re.IGNORECASE)), None)
         category = preferred or (categorical[0] if categorical else None)
         if category is not None:
             counts = frame[category].fillna("(missing)").astype(str).value_counts().head(10)
-            chart = {"title": f"Row count by {category}", "category": str(category), "measure": "Rows",
-                     "labels": counts.index.tolist(), "values": [int(value) for value in counts.tolist()]}
+            chart = {
+                "title": f"Row count by {category}",
+                "category": str(category),
+                "measure": "Rows",
+                "labels": counts.index.tolist(),
+                "values": [int(value) for value in counts.tolist()],
+            }
             summary = f"Analyzed {len(frame)} rows from {Path(input_file_path).name}. The chart shows the 10 most common {category} values by row count."
             return "ANALYSIS_RESULT: " + json.dumps({"summary": summary, "chart": chart}, ensure_ascii=False)
         numeric = [name for name in frame.columns if pd.api.types.is_numeric_dtype(frame[name])]
         if numeric:
             column = numeric[0]
             bins = frame[column].dropna().value_counts(bins=10, sort=False)
-            chart = {"title": f"Distribution of {column}", "category": str(column), "measure": "Rows",
-                     "labels": [str(label) for label in bins.index], "values": [int(value) for value in bins.tolist()]}
+            chart = {"title": f"Distribution of {column}", "category": str(column), "measure": "Rows", "labels": [str(label) for label in bins.index], "values": [int(value) for value in bins.tolist()]}
             summary = f"Analyzed {len(frame)} rows from {Path(input_file_path).name}. The chart shows the distribution of {column}."
             return "ANALYSIS_RESULT: " + json.dumps({"summary": summary, "chart": chart}, ensure_ascii=False)
         return f"The selected file has {len(frame)} rows and no columns suitable for a chart. Columns: {', '.join(map(str, frame.columns))}."
@@ -152,10 +161,9 @@ def analyze_file_tool(input_file_path: str, user_question: str) -> str:
         result = etl_tools.execute_code(cleaned, frame)
         if not result.startswith("Failed"):
             return result
+        # Never present unexecuted Python as if it were an analysis result.
         return f"I couldn't safely execute the generated analysis. The file contains {len(frame)} rows and {len(frame.columns)} columns ({', '.join(map(str, frame.columns))})."
-    if re.search(r"^\s*(import |df\[|plt\.)", content, re.IGNORECASE | re.MULTILINE):
-        return f"The file contains {len(frame)} rows and {len(frame.columns)} columns ({', '.join(map(str, frame.columns))})."
-    return content
+    return content if not re.search(r"```|^\s*(import |df\[|plt\.)", content, re.IGNORECASE | re.MULTILINE) else f"The file contains {len(frame)} rows and {len(frame.columns)} columns ({', '.join(map(str, frame.columns))})."
 
 
 tools.append(analyze_file_tool)
@@ -169,7 +177,9 @@ llm_bind = llm.bind_tools(tools)
 def llm_node(state:ETLAgentSchema):
 
     messages = state.messages
-    # A tool result ends this request; never repeat the same failed/completed call.
+
+    # A tool result is the end of this request. Do not let the model repeatedly
+    # call the same tool after a failed or completed analysis.
     if messages and isinstance(messages[-1], ToolMessage):
         state.messages = messages + [AIMessage(content=str(messages[-1].content))]
         return state
@@ -266,4 +276,3 @@ if __name__ == "__main__":
 #     )    
 
     print(response)
-
