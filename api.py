@@ -19,7 +19,6 @@ from langchain_core.messages import HumanMessage, ToolMessage, AIMessage
 from utils.database import DatabaseUtil
 from utils.config import connect_db, get_db_config, get_display_database_name
 from utils.file_storage import NeonFileStorage
-from utils.etl_database import register_existing_files
 
 app = FastAPI(title="Data Agent API")
 
@@ -114,6 +113,12 @@ def message_tool_calls(message):
     return getattr(message, "tool_calls", None) or []
 
 
+def message_name(message):
+    if isinstance(message, dict):
+        return message.get("name") or ""
+    return getattr(message, "name", "") or ""
+
+
 def is_tool_message(message):
     if isinstance(message, ToolMessage):
         return True
@@ -178,6 +183,7 @@ def extract_etl_payload(inner_messages, selected_dataset=""):
     ``None`` or contain the tool output as substring.
     """
     tool_outputs: list[str] = []
+    tool_names: list[str] = []
     for message in inner_messages or []:
         content = message_content(message)
         text = content if isinstance(content, str) else ""
@@ -188,6 +194,7 @@ def extract_etl_payload(inner_messages, selected_dataset=""):
             # keep the whole text so the path/code parsers can find their
             # substrings.
             tool_outputs.append(text)
+            tool_names.append(message_name(message))
 
     tool_output_text = "\n".join(tool_outputs)
     tool_output = tool_output_text
@@ -205,7 +212,15 @@ def extract_etl_payload(inner_messages, selected_dataset=""):
     elif analysis:
         tool = "analyze_file"
     else:
-        tool = ""
+        names = " ".join(tool_names).lower()
+        if "extract_load_tool" in names:
+            tool = "extract_load"
+        elif "transform_load_tool" in names:
+            tool = "transform_load"
+        elif "analyze_file_tool" in names:
+            tool = "analyze_file"
+        else:
+            tool = ""
 
     answer = (analysis or {}).get("summary") or last_ai_text(inner_messages) or tool_output_text
 
@@ -238,6 +253,7 @@ async def get_db_info():
             SELECT table_name
             FROM information_schema.tables
             WHERE table_schema = 'public'
+              AND table_name NOT IN ('etl_datasets', 'etl_records')
         """)
         tables = [row[0] for row in cursor.fetchall()]
 
@@ -366,6 +382,16 @@ async def delete_history():
     return {"status": "success", "history": []}
 
 
+@app.delete("/api/history/{history_id}")
+async def delete_history_item(history_id: str):
+    items = load_history()
+    remaining = [item for item in items if str(item.get("id", "")) != history_id]
+    if len(remaining) == len(items):
+        raise HTTPException(status_code=404, detail="History entry not found")
+    save_history(remaining)
+    return {"status": "success", "history": remaining}
+
+
 @app.get("/api/files")
 async def get_files():
     if os.environ.get("VERCEL") == "1":
@@ -385,7 +411,7 @@ async def get_files():
             files.append({
                 "folder": folder,
                 "name": entry.name,
-                "path": f"data/{folder}/{entry.name}",
+                "path": f"{folder}/{entry.name}",
                 "size": stat.st_size,
                 "modified": datetime.fromtimestamp(
                     stat.st_mtime, tz=timezone.utc
@@ -405,7 +431,8 @@ async def get_datasets():
             with conn.cursor() as cursor:
                 cursor.execute("""
                     SELECT table_name FROM information_schema.tables
-                    WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
+            WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
+              AND table_name NOT IN ('etl_datasets', 'etl_records')
                     ORDER BY table_name
                 """)
                 tables = [{"value": f"table:{row[0]}", "label": f"Database · {row[0]}", "type": "table"}
@@ -465,6 +492,47 @@ async def upload_file(file: UploadFile = File(...)):
         return {"status": "error", "message": str(e)}
 
 
+@app.delete("/api/files/{folder}/{name}")
+async def delete_file(folder: str, name: str):
+    if folder not in ALLOWED_FOLDERS or Path(name).name != name or name.startswith("."):
+        raise HTTPException(status_code=404, detail="File not found")
+    try:
+        if os.environ.get("VERCEL") == "1":
+            deleted = NeonFileStorage.delete_file(f"data/{folder}/{name}")
+        else:
+            target = (DATA_DIR / folder / name).resolve()
+            if DATA_DIR.resolve() not in target.parents or not target.is_file():
+                deleted = False
+            else:
+                target.unlink()
+                deleted = True
+        if not deleted:
+            raise HTTPException(status_code=404, detail="File not found")
+        return {"status": "success", "path": f"data/{folder}/{name}"}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Could not delete the file: {exc}")
+
+
+@app.post("/api/files/{folder}/{name}/load-to-schema")
+async def load_file_to_schema(folder: str, name: str):
+    if folder not in ALLOWED_FOLDERS or Path(name).name != name or name.startswith("."):
+        raise HTTPException(status_code=404, detail="File not found")
+    dataset_path = f"data/{folder}/{name}"
+    try:
+        from utils.etl_database import persist_dataframe
+        from utils.etl_tools import ETLTools
+
+        frame = ETLTools().read_frame(dataset_path)
+        table_name, row_count = persist_dataframe(dataset_path, frame)
+        return {"status": "success", "table": table_name, "row_count": row_count}
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="File not found")
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Could not load the file into SQL: {exc}")
+
+
 @app.get("/api/files/{folder}/{name}")
 async def download_file(folder: str, name: str):
     if folder not in ALLOWED_FOLDERS:
@@ -507,12 +575,6 @@ async def serve_image(name: str):
 async def get_metadata():
     """Return column-level metadata + row counts for every public table."""
     try:
-        # Import files already stored by ETL into SQL on the first schema visit.
-        # Each file is registered once; successful ETL runs keep later versions current.
-        etl_sync = {"files_loaded": 0, "rows_loaded": 0}
-        if os.environ.get("VERCEL") == "1":
-            etl_sync = register_existing_files()
-
         conn = connect_db()
         cur = conn.cursor()
 
@@ -521,6 +583,7 @@ async def get_metadata():
             SELECT table_name
             FROM information_schema.tables
             WHERE table_schema = 'public'
+              AND table_name NOT IN ('etl_datasets', 'etl_records')
             ORDER BY table_name
         """)
         tables = [r[0] for r in cur.fetchall()]
@@ -565,7 +628,7 @@ async def get_metadata():
 
         cur.close()
         conn.close()
-        return {"status": "success", "tables": result, "etl_sync": etl_sync}
+        return {"status": "success", "tables": result}
 
     except Exception as exc:
         return {"status": "error", "message": str(exc), "tables": []}
@@ -620,6 +683,7 @@ async def suggest_database_queries(request: Request):
                     cursor.execute("""
                         SELECT table_name FROM information_schema.tables
                         WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
+                          AND table_name NOT IN ('etl_datasets', 'etl_records')
                         ORDER BY table_name
                     """)
                     table_names = [row[0] for row in cursor.fetchall()]
@@ -771,4 +835,3 @@ Database schema:
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("api:app", host="127.0.0.1", port=8000, reload=True)
-
