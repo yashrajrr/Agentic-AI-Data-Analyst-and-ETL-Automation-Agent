@@ -117,9 +117,9 @@ class ETLTools:
                     frame.to_json(target, orient="records", lines=True)
                 else:
                     frame.to_parquet(target, index=False)
-            loaded_rows = persist_dataframe(relative_target, frame)
+            table_name, loaded_rows = persist_dataframe(relative_target, frame)
             return (f"ETL complete: extracted {len(frame)} rows and {len(frame.columns)} columns, "
-                    f"saved to {relative_target}, and loaded {loaded_rows} rows into the SQL schema.")
+                    f"saved to {relative_target}, and loaded {loaded_rows} rows into SQL table '{table_name}'.")
         except (requests.RequestException, ValueError, json.JSONDecodeError) as exc:
             return f"Failed to extract data: {exc}"
         except Exception as exc:
@@ -212,19 +212,21 @@ class ETLTools:
                         mimetypes.guess_type(logical_output)[0],
                     )
                 saved_path = logical_output if self.uses_remote_storage else output_path
-                loaded_rows = persist_dataframe(saved_path, self.read_frame(saved_path))
+                loaded_table, loaded_rows = persist_dataframe(saved_path, self.read_frame(saved_path))
             result = namespace.get("result")
             if isinstance(result, pd.DataFrame):
                 summary = result.head(100).to_string(index=False)
                 if output_path is not None:
-                    return f"Loaded {loaded_rows} rows into the SQL schema.\\n{summary}"
+                    return f"Loaded {loaded_rows} rows into SQL table '{loaded_table}'.\n{summary}"
                 return summary
             if result is not None:
                 summary = str(result)[:10000]
                 if output_path is not None:
-                    return f"Loaded {loaded_rows} rows into the SQL schema.\\n{summary}"
+                    return f"Loaded {loaded_rows} rows into SQL table '{loaded_table}'.\n{summary}"
                 return summary
-            return f"Code executed successfully. Loaded {loaded_rows} rows into the SQL schema." if output_path is not None else "Code executed successfully."
+            if output_path is not None:
+                return f"Code executed successfully. Loaded {loaded_rows} rows into SQL table '{loaded_table}'."
+            return "Code executed successfully."
         except Exception as exc:
             return f"Failed to execute code: {exc}"
         finally:
@@ -239,4 +241,3 @@ class ETLTools:
         if self.DATA_DIR.resolve() not in output.parents or output.suffix.lower() not in {".csv", ".json", ".parquet"}:
             raise ValueError("output must be a CSV, JSON, or Parquet file under data/.")
         return output
-
