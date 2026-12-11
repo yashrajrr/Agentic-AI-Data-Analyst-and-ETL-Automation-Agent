@@ -9,7 +9,6 @@ import mimetypes
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-import psycopg2
 from dotenv import dotenv_values
 
 _venv_dotenv = dotenv_values(Path(__file__).resolve().parent / ".env")
@@ -18,7 +17,7 @@ for _k, _v in _venv_dotenv.items():
 
 from langchain_core.messages import HumanMessage, ToolMessage, AIMessage
 from utils.database import DatabaseUtil
-from utils.config import get_db_config, get_display_database_name
+from utils.config import connect_db, get_db_config, get_display_database_name
 from utils.file_storage import NeonFileStorage
 from utils.etl_database import register_existing_files
 
@@ -232,7 +231,7 @@ async def serve_ui():
 @app.get("/api/db-info")
 async def get_db_info():
     try:
-        conn = psycopg2.connect(**get_db_config())
+        conn = connect_db()
         cursor = conn.cursor()
 
         cursor.execute("""
@@ -401,7 +400,7 @@ async def get_datasets():
     """List selectable database tables and local data files for the query UI."""
     tables = []
     try:
-        conn = psycopg2.connect(**get_db_config())
+        conn = connect_db()
         try:
             with conn.cursor() as cursor:
                 cursor.execute("""
@@ -514,7 +513,7 @@ async def get_metadata():
         if os.environ.get("VERCEL") == "1":
             etl_sync = register_existing_files()
 
-        conn = psycopg2.connect(**get_db_config())
+        conn = connect_db()
         cur = conn.cursor()
 
         # All tables in public schema
@@ -615,7 +614,7 @@ async def suggest_database_queries(request: Request):
                 "columns": [{"name": str(name), "type": str(dtype)} for name, dtype in frame.dtypes.items()],
             }]
         else:
-            conn = psycopg2.connect(**get_db_config())
+            conn = connect_db()
             try:
                 with conn.cursor() as cursor:
                     cursor.execute("""

@@ -9,10 +9,9 @@ import mimetypes
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-import psycopg2
 from psycopg2 import Binary
 
-from utils.config import get_db_config
+from utils.config import connect_db
 
 
 class NeonFileStorage:
@@ -46,7 +45,7 @@ class NeonFileStorage:
 
     @classmethod
     def _connect(cls):
-        connection = psycopg2.connect(**get_db_config())
+        connection = connect_db()
         try:
             with connection.cursor() as cursor:
                 cursor.execute(f"CREATE SCHEMA IF NOT EXISTS {cls.SCHEMA}")

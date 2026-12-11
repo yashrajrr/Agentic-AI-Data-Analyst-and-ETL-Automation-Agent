@@ -1,4 +1,7 @@
 import os
+import time
+
+import psycopg2
 from urllib.parse import parse_qsl, unquote, urlparse
 
 
@@ -89,3 +92,18 @@ def get_display_database_name() -> str | None:
     config = get_db_config()
     value = config.get("dbname")
     return str(value) if value else None
+
+
+
+def connect_db(config: dict[str, object] | None = None):
+    """Open PostgreSQL, briefly retrying Neon compute wake-up errors."""
+    settings = dict(config or get_db_config())
+    settings.setdefault("connect_timeout", 5)
+    delays = (0.5, 1.0, 2.0)
+    for attempt in range(len(delays) + 1):
+        try:
+            return psycopg2.connect(**settings)
+        except psycopg2.OperationalError as exc:
+            if "couldn't connect to compute node" not in str(exc).lower() or attempt == len(delays):
+                raise
+            time.sleep(delays[attempt])

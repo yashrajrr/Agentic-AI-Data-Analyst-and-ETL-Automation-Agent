@@ -1,4 +1,4 @@
-import psycopg2
+from utils.config import connect_db
 from dotenv import load_dotenv
 import os
 import datetime
@@ -35,7 +35,7 @@ class DatabaseUtil:
         self.db_config = db_config
 
         try: 
-            self.connection = psycopg2.connect(**db_config) 
+            self.connection = connect_db(db_config) 
 
         except Exception as e:
             print(f"Error connecting to the database: {e}")

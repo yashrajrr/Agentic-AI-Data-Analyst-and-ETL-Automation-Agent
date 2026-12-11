@@ -2,14 +2,14 @@ import os
 import csv
 import sys
 from pathlib import Path
-import psycopg2
+
 from psycopg2 import sql
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from utils.config import get_db_config
+from utils.config import connect_db, get_db_config
 load_dotenv(ROOT / ".env")
 
 # ============================================================
@@ -25,7 +25,7 @@ CSV_DIR = ROOT / "data"
 # DATABASE CONNECTION
 # ============================================================
 
-conn = psycopg2.connect(**DB_CONFIG)
+conn = connect_db(DB_CONFIG)
 conn.autocommit = False
 
 cursor = conn.cursor()

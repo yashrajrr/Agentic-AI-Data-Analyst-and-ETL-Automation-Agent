@@ -3,10 +3,9 @@ from __future__ import annotations
 
 import json
 
-import psycopg2
 from psycopg2.extras import Json, execute_values
 
-from utils.config import get_db_config
+from utils.config import connect_db, get_db_config
 
 
 def _ensure_tables(cursor) -> None:
@@ -37,7 +36,7 @@ def persist_dataframe(dataset_path: str, frame) -> int:
     records = json.loads(frame.to_json(orient="records", date_format="iso", default_handler=str))
     columns = [str(column) for column in frame.columns]
 
-    with psycopg2.connect(**config) as connection:
+    with connect_db(config) as connection:
         with connection.cursor() as cursor:
             _ensure_tables(cursor)
             cursor.execute("""
@@ -65,7 +64,7 @@ def register_existing_files() -> dict[str, int]:
     from utils.file_storage import NeonFileStorage
 
     config = get_db_config()
-    with psycopg2.connect(**config) as connection:
+    with connect_db(config) as connection:
         with connection.cursor() as cursor:
             _ensure_tables(cursor)
             cursor.execute("SELECT dataset_path FROM public.etl_datasets")
