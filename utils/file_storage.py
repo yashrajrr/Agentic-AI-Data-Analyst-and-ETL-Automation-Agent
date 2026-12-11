@@ -127,6 +127,25 @@ class NeonFileStorage:
         return cls._get_key(cls._data_key(file_path)) is not None
 
     @classmethod
+    def delete_file(cls, file_path: str | Path) -> bool:
+        key = cls._data_key(file_path)
+        connection = cls._connect()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"DELETE FROM {cls.SCHEMA}.{cls.TABLE} WHERE file_key = %s",
+                    (key,),
+                )
+                deleted = cursor.rowcount > 0
+            connection.commit()
+            return deleted
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    @classmethod
     def list_files(cls) -> list[dict[str, Any]]:
         connection = cls._connect()
         try:
@@ -162,4 +181,3 @@ class NeonFileStorage:
     @classmethod
     def write_history(cls, content: bytes) -> None:
         cls._put_key(cls.HISTORY_KEY, content, "application/json")
-
